@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Office Lost & Found</title>
+    
+    <!-- Use Cloudflare CDNs which are more reliable and rarely blocked by firewalls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.6/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.359.0/umd/lucide.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Kalam:wght@700&display=swap');
+        
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100dvh;
+            background-color: #f1f5f9;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            display: flex;
+            justify-content: center;
+        }
+
+        .handwriting {
+            font-family: 'Kalam', cursive;
+        }
+
+        @keyframes walkIn {
+            0% { transform: translateX(100%); opacity: 0; }
+            100% { transform: translateX(0); opacity: 1; }
+        }
+        .anim-walk-in { animation: walkIn 0.5s ease-out forwards; }
+
+        @keyframes popIn {
+            0% { transform: scale(0); opacity: 0; }
+            80% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .anim-pop-in { animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-5px); }
+            40% { transform: translateX(5px); }
+            60% { transform: translateX(-5px); }
+            80% { transform: translateX(5px); }
+        }
+        .anim-shake { animation: shake 0.4s ease-in-out; }
+
+        @keyframes grabItem {
+            0% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(-50px) scale(1.2); }
+            100% { transform: translateY(-20px) scale(0); opacity: 0; }
+        }
+        .anim-grab { animation: grabItem 0.6s ease-in-out forwards; }
+
+        .key-btn {
+            background: #ffffff;
+            border-bottom: 3px solid #cbd5e1;
+            border-radius: 8px;
+            font-weight: 700;
+            color: #334155;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.05s;
+            user-select: none;
+            touch-action: manipulation;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .key-btn:active {
+            transform: translateY(3px);
+            border-bottom-width: 0px;
+            background: #f8fafc;
+        }
+        .key-btn.action-btn {
+            background: #3b82f6;
+            color: white;
+            border-bottom-color: #1d4ed8;
+        }
+        .key-btn.action-btn:active {
+            background: #2563eb;
+        }
+
+        .office-bg {
+            background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
+            border-bottom: 8px solid #d97706;
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="w-full h-full max-w-md bg-white relative flex flex-col overflow-hidden shadow-2xl"></div>
+
+    <script type="text/babel">
+        // Safety check to visibly warn if React fails to load due to adblockers/firewalls
+        if (!window.React) {
+            document.getElementById('root').innerHTML = '<div style="padding: 20px; color: red; text-align: center; font-family: sans-serif; margin-top: 50px;"><b>Error:</b> Core libraries failed to load. Please check your internet connection or disable strict adblockers.</div>';
+        }
+
+        const React = window.React;
+        const ReactDOM = window.ReactDOM;
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        // --- Error Boundary to catch UI crashes ---
+        class ErrorBoundary extends React.Component {
+            constructor(props) {
+                super(props);
+                this.state = { hasError: false, error: null };
+            }
+            static getDerivedStateFromError(error) {
+                return { hasError: true, error };
+            }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div className="flex flex-col items-center justify-center h-full w-full p-6 text-center bg-red-50 text-red-800">
+                            <h2 className="text-xl font-bold mb-4">Application Crash</h2>
+                            <pre className="text-xs bg-white p-4 rounded-md shadow-inner whitespace-pre-wrap text-left w-full border border-red-200">
+                                {this.state.error.message}
+                            </pre>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        // --- Audio Engine ---
+        const AudioEngine = {
+            playSuccess: () => {
+                try {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.5);
+                } catch(e) {}
+            },
+            playError: () => {
+                try {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(150, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.2);
+                } catch(e) {}
+            },
+            speak: (text) => {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.9;
+                    utterance.pitch = 1.1;
+                    window.speechSynthesis.speak(utterance);
+                }
+            }
+        };
+
+        // --- Safe Icon Wrapper for standalone HTML ---
+        const Icon = ({ name, className }) => {
+            const spanRef = useRef(null);
+            useEffect(() => {
+                if (spanRef.current && window.lucide) {
+                    spanRef.current.innerHTML = '';
+                    const i = document.createElement('i');
+                    i.setAttribute('data-lucide', name);
+                    if (className) i.setAttribute('class', className);
+                    spanRef.current.appendChild(i);
+                    window.lucide.createIcons({ root: spanRef.current });
+                }
+            }, [name, className]);
+            return <span ref={spanRef} className={`inline-flex items-center justify-center ${className || ''}`}></span>;
+        };
+
+        const SCENARIOS = [
+            {
+                id: 1,
+                item: "dictionary",
+                location: "table",
+                preposition: "under",
+                question: "Where's the dictionary?",
+                sentenceTemplate: "It's [blank] the table.",
+                fullAnswer: "It's under the table.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-end justify-center pb-4">
+                        <div className="w-48 h-32 relative flex flex-col items-center">
+                            <div className="w-full h-4 bg-amber-800 rounded-t-sm z-10 shadow-md"></div>
+                            <div className="flex justify-between w-40 h-full pt-1">
+                                <div className="w-3 h-full bg-amber-900 rounded-b-sm"></div>
+                                <div className="w-3 h-full bg-amber-900 rounded-b-sm"></div>
+                            </div>
+                            {!grabbed && (
+                                <div className="absolute bottom-0 w-16 h-6 bg-red-600 rounded-sm border-2 border-red-800 shadow-lg flex items-center justify-center z-0">
+                                   <div className="w-12 h-1 bg-white/50 rounded-full"></div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )
+            },
+            {
+                id: 2,
+                item: "stapler",
+                location: "desk",
+                preposition: "on",
+                question: "Excuse me. Where's the stapler?",
+                sentenceTemplate: "It's [blank] the desk.",
+                fullAnswer: "It's on the desk.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-end justify-center pb-4">
+                        <div className="w-56 h-36 relative flex flex-col items-center">
+                            <div className="w-full h-6 bg-slate-700 rounded-t-md z-10 shadow-lg relative">
+                                {!grabbed && (
+                                    <div className="absolute -top-6 left-12 w-10 h-6 z-20">
+                                        <div className="w-full h-3 bg-black rounded-t-md transform origin-left -rotate-12"></div>
+                                        <div className="w-full h-3 bg-gray-400 rounded-b-sm absolute bottom-0"></div>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="flex justify-between w-48 h-full pt-1">
+                                <div className="w-16 h-full bg-slate-400 rounded-b-md shadow-inner flex flex-col gap-1 p-2">
+                                    <div className="w-full h-6 bg-slate-300 rounded-sm"></div>
+                                    <div className="w-full h-6 bg-slate-300 rounded-sm"></div>
+                                </div>
+                                <div className="w-4 h-full bg-slate-800 rounded-b-sm"></div>
+                            </div>
+                        </div>
+                    </div>
+                )
+            },
+            {
+                id: 3,
+                item: "pen",
+                location: "drawer",
+                preposition: "in",
+                question: "Where is the pen?",
+                sentenceTemplate: "It's [blank] the drawer.",
+                fullAnswer: "It's in the drawer.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                        <div className="w-40 h-48 bg-stone-300 border-4 border-stone-400 rounded-md relative mt-10">
+                            <div className="absolute top-4 left-2 right-2 h-16 bg-stone-200 border-2 border-stone-400 rounded-sm shadow-[inset_0_10px_10px_rgba(0,0,0,0.1)] flex items-center justify-center z-10">
+                                 {!grabbed && (
+                                    <div className="w-16 h-2 bg-blue-600 rounded-full border border-blue-800 transform rotate-12 shadow-sm">
+                                        <div className="w-2 h-full bg-gray-300 rounded-l-full float-left"></div>
+                                    </div>
+                                 )}
+                            </div>
+                            <div className="absolute top-24 left-2 right-2 h-12 bg-stone-300 border-2 border-stone-400 rounded-sm shadow-sm flex items-center justify-center">
+                                <div className="w-8 h-2 bg-stone-500 rounded-full"></div>
+                            </div>
+                        </div>
+                    </div>
+                )
+            },
+            {
+                id: 4,
+                item: "book",
+                location: "chair",
+                preposition: "under",
+                question: "Where's my book?",
+                sentenceTemplate: "It's [blank] the chair.",
+                fullAnswer: "It's under the chair.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-end justify-center pb-4">
+                        <div className="w-32 h-48 relative flex flex-col items-center">
+                            {/* Chair Back */}
+                            <div className="w-24 h-20 bg-slate-600 rounded-t-lg border-b-4 border-slate-700"></div>
+                            {/* Chair Seat */}
+                            <div className="w-32 h-4 bg-slate-800 rounded-sm z-10 shadow-lg"></div>
+                            {/* Chair Legs */}
+                            <div className="flex justify-between w-28 h-24 pt-1">
+                                <div className="w-3 h-full bg-slate-700"></div>
+                                <div className="w-3 h-full bg-slate-700"></div>
+                            </div>
+                            {/* Book under the chair */}
+                            {!grabbed && (
+                                <div className="absolute bottom-0 w-16 h-5 bg-blue-600 rounded-sm border-r-4 border-blue-800 shadow-md flex items-center z-0">
+                                   <div className="w-full h-2 bg-white ml-1 rounded-sm"></div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )
+            },
+            {
+                id: 5,
+                item: "calculator",
+                location: "cabinet",
+                preposition: "in",
+                question: "Where's the calculator?",
+                sentenceTemplate: "It's [blank] the cabinet.",
+                fullAnswer: "It's in the cabinet.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-center justify-center pt-8">
+                        <div className="w-48 h-48 bg-stone-700 border-4 border-stone-800 rounded-md relative shadow-xl">
+                            {/* Shelf */}
+                            <div className="absolute top-1/2 left-0 right-0 h-2 bg-stone-900"></div>
+                            {/* Open Door effect */}
+                            <div className="absolute top-0 right-0 w-1/2 h-full bg-stone-600 border-l-2 border-stone-800 transform origin-right -skew-y-6 opacity-80"></div>
+                            {/* Calculator inside */}
+                            {!grabbed && (
+                                <div className="absolute bottom-2 left-6 w-12 h-16 bg-slate-800 rounded-sm border-2 border-slate-900 shadow-lg flex flex-col items-center p-1 z-10">
+                                   <div className="w-full h-4 bg-green-100 mb-1 rounded-sm"></div>
+                                   <div className="grid grid-cols-3 gap-0.5 w-full h-full">
+                                       {[...Array(9)].map((_,i) => <div key={i} className="bg-slate-400 rounded-[1px]"></div>)}
+                                   </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )
+            },
+            {
+                id: 6,
+                item: "eraser",
+                location: "notebook",
+                preposition: "on",
+                question: "Excuse me. Where is the eraser?",
+                sentenceTemplate: "It's [blank] the notebook.",
+                fullAnswer: "It's on the notebook.",
+                svgContent: (grabbed) => (
+                    <div className="absolute inset-0 flex items-end justify-center pb-8">
+                        <div className="w-40 h-32 relative flex items-center justify-center mt-12">
+                            {/* Notebook body */}
+                            <div className="w-full h-full bg-white rounded-r-md border-2 border-slate-300 shadow-lg relative">
+                                {/* Spiral binding */}
+                                <div className="absolute left-0 top-0 bottom-0 w-4 bg-slate-100 border-r border-slate-200 flex flex-col justify-evenly py-1">
+                                    {[...Array(8)].map((_,i) => <div key={i} className="w-2 h-2 bg-slate-800 rounded-full mx-auto shadow-inner"></div>)}
+                                </div>
+                                {/* Lines */}
+                                <div className="ml-6 mt-4 space-y-3">
+                                    {[...Array(6)].map((_,i) => <div key={i} className="w-28 h-0.5 bg-blue-100"></div>)}
+                                </div>
+                            </div>
+                            {/* Eraser on the notebook */}
+                            {!grabbed && (
+                                <div className="absolute top-8 left-12 w-14 h-6 bg-pink-400 rounded-sm border-b-4 border-pink-500 shadow-md transform -rotate-12 z-20 flex items-center justify-center">
+                                    <div className="w-full h-full border-2 border-pink-300 rounded-sm"></div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )
+            }
+        ];
+
+        function App() {
+            const [currentIdx, setCurrentIdx] = useState(0);
+            const [phase, setPhase] = useState('listen'); // listen -> type -> speak -> success
+            const [inputValue, setInputValue] = useState('');
+            const [isListening, setIsListening] = useState(false);
+            const [transcript, setTranscript] = useState('');
+            const [errorShake, setErrorShake] = useState(false);
+            const [itemGrabbed, setItemGrabbed] = useState(false);
+            
+            const activeData = SCENARIOS[currentIdx];
+
+            // Setup real keyboard listener
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                    if (phase !== 'type') return;
+                    
+                    if (e.key === 'Backspace') {
+                        setInputValue(prev => prev.slice(0, -1));
+                    } else if (e.key === 'Enter') {
+                        checkTypingAnswer();
+                    } else if (e.key.length === 1 && /[a-zA-Z ]/.test(e.key)) {
+                        if (inputValue.length < 15) {
+                            setInputValue(prev => prev + e.key.toLowerCase());
+                        }
+                    }
+                };
+
+                window.addEventListener('keydown', handleKeyDown);
+                return () => window.removeEventListener('keydown', handleKeyDown);
+            }, [phase, inputValue]);
+
+            useEffect(() => {
+                if (phase === 'listen') {
+                    setInputValue('');
+                    setTranscript('');
+                    setItemGrabbed(false);
+                    setTimeout(() => {
+                        AudioEngine.speak(activeData.question);
+                        setTimeout(() => setPhase('type'), 2000);
+                    }, 800);
+                }
+            }, [phase, activeData]);
+
+            const checkTypingAnswer = () => {
+                const cleanInput = inputValue.trim().toLowerCase();
+                if (cleanInput === activeData.preposition) {
+                    AudioEngine.playSuccess();
+                    setPhase('speak');
+                } else {
+                    AudioEngine.playError();
+                    setErrorShake(true);
+                    if ('vibrate' in navigator) navigator.vibrate(100);
+                    
+                    setInputValue(activeData.preposition);
+                    setTimeout(() => {
+                        setErrorShake(false);
+                        setInputValue('');
+                    }, 2000);
+                }
+            };
+
+            const startSpeechRecognition = () => {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    handleSuccess();
+                    return;
+                }
+
+                const recognition = new SpeechRecognition();
+                recognition.lang = 'en-US';
+                recognition.interimResults = false;
+                recognition.maxAlternatives = 1;
+
+                recognition.onstart = () => {
+                    setIsListening(true);
+                    setTranscript("");
+                };
+
+                recognition.onresult = (event) => {
+                    const speechResult = event.results[0][0].transcript.toLowerCase().trim();
+                    setTranscript(speechResult);
+                    
+                    const cleanResult = speechResult.replace(/[.,!?]/g, "");
+                    const cleanTarget = activeData.fullAnswer.toLowerCase().replace(/[.,!?]/g, "");
+                    
+                    if (cleanResult.includes(activeData.preposition)) {
+                        setTimeout(() => {
+                            setIsListening(false);
+                            handleSuccess();
+                        }, 1000);
+                    } else {
+                        setIsListening(false);
+                        setErrorShake(true);
+                        AudioEngine.playError();
+                        setTimeout(() => setErrorShake(false), 800);
+                    }
+                };
+
+                recognition.onerror = () => {
+                    setIsListening(false);
+                    handleSuccess(); 
+                };
+
+                recognition.start();
+            };
+
+            const handleSuccess = () => {
+                setPhase('success');
+                AudioEngine.speak("Oh, thanks!");
+                setTimeout(() => {
+                    setItemGrabbed(true);
+                    AudioEngine.playSuccess(); 
+                    
+                    setTimeout(() => {
+                        if (currentIdx < SCENARIOS.length - 1) {
+                            setCurrentIdx(prev => prev + 1);
+                        } else {
+                            setCurrentIdx(0);
+                        }
+                        setPhase('listen');
+                    }, 2000);
+                }, 1000);
+            };
+
+            const row1 = ['q','w','e','r','t','y','u','i','o','p'];
+            const row2 = ['a','s','d','f','g','h','j','k','l'];
+            const row3 = ['z','x','c','v','b','n','m'];
+
+            return (
+                <div className="w-full h-full flex flex-col font-sans">
+                    
+                    {/* Visual Scene */}
+                    <div className="h-[50%] office-bg relative z-0 overflow-hidden border-b-4 border-slate-800 flex flex-col items-center">
+                        <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-50">
+                            <div className="bg-white/90 px-3 py-1 rounded-full text-xs font-black text-slate-700 uppercase tracking-widest shadow-sm">
+                                Lost & Found
+                            </div>
+                            <div className="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-sm">
+                                {currentIdx + 1} / {SCENARIOS.length}
+                            </div>
+                        </div>
+
+                        <div className="absolute left-4 top-16 z-30 anim-walk-in flex flex-col items-center">
+                            <div className={`bg-white rounded-2xl p-3 shadow-xl mb-2 relative transform transition-all origin-bottom-left ${phase === 'listen' ? 'scale-100 opacity-100' : 'scale-0 opacity-0'}`}>
+                                <p className="text-sm font-bold text-slate-800">{activeData.question}</p>
+                                <div className="absolute -bottom-2 left-4 w-4 h-4 bg-white transform rotate-45"></div>
+                                <button onClick={() => AudioEngine.speak(activeData.question)} className="absolute -right-2 -top-2 bg-blue-100 p-1.5 rounded-full text-blue-600 hover:bg-blue-200">
+                                    <Icon name="volume-2" className="w-4 h-4" />
+                                </button>
+                            </div>
+                            
+                            <div className={`absolute -top-16 bg-green-100 rounded-2xl p-3 shadow-xl mb-2 border-2 border-green-500 transform transition-all origin-bottom-left ${phase === 'success' ? 'scale-100 opacity-100 anim-pop-in' : 'scale-0 opacity-0'}`}>
+                                <p className="text-sm font-bold text-green-800 whitespace-nowrap">Oh, thanks!</p>
+                            </div>
+
+                            <div className="w-20 h-32 relative">
+                                <div className="absolute top-0 left-4 w-12 h-12 bg-orange-200 rounded-full border-2 border-slate-800 z-20 flex items-center justify-center">
+                                    <div className="flex gap-2 mb-2">
+                                        <div className="w-1.5 h-1.5 bg-slate-800 rounded-full"></div>
+                                        <div className="w-1.5 h-1.5 bg-slate-800 rounded-full"></div>
+                                    </div>
+                                    <div className={`absolute bottom-2 w-4 border-b-2 border-slate-800 transition-all ${phase === 'success' ? 'h-2 rounded-b-full border-t-0' : 'h-0'}`}></div>
+                                </div>
+                                <div className="absolute top-10 left-2 w-16 h-16 bg-blue-400 rounded-xl border-2 border-slate-800 z-10"></div>
+                                <div className="absolute bottom-0 left-6 w-3 h-10 bg-slate-700"></div>
+                                <div className="absolute bottom-0 right-6 w-3 h-10 bg-slate-700"></div>
+                            </div>
+                        </div>
+
+                        {activeData.svgContent(itemGrabbed)}
+                        
+                        {itemGrabbed && (
+                            <div className="absolute left-16 top-24 z-40 anim-grab">
+                                <Icon name="star" className="text-yellow-400 fill-yellow-400 w-8 h-8" />
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-white w-full border-b-2 border-slate-100 shadow-sm z-10 relative">
+                        <div className={`w-full p-4 transition-all duration-300 ${phase === 'type' ? 'h-32 opacity-100' : 'h-0 opacity-0 overflow-hidden py-0'}`}>
+                            <div className="text-center mb-2">
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Type the missing word</p>
+                            </div>
+                            <div className={`flex items-center justify-center gap-2 text-xl font-bold text-slate-700 ${errorShake ? 'anim-shake text-red-500' : ''}`}>
+                                <span>It's</span>
+                                <div className={`h-10 px-4 min-w-[80px] flex items-center justify-center border-b-4 rounded-t-md transition-colors ${errorShake ? 'border-red-500 bg-red-50' : 'border-blue-500 bg-blue-50 text-blue-700'}`}>
+                                    {inputValue || <span className="text-blue-300">___</span>}
+                                </div>
+                                <span>the {activeData.location}.</span>
+                            </div>
+                        </div>
+
+                        <div className={`w-full p-4 flex flex-col items-center justify-center transition-all duration-300 ${phase === 'speak' ? 'h-48 opacity-100' : 'h-0 opacity-0 overflow-hidden py-0'}`}>
+                            <p className="text-sm font-bold text-slate-500 mb-4 uppercase tracking-widest">Read the sentence aloud</p>
+                            <div className="text-2xl font-black text-slate-800 mb-6 handwriting px-6 text-center">
+                                "{activeData.fullAnswer}"
+                            </div>
+                            
+                            <button 
+                                onClick={startSpeechRecognition}
+                                className={`w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl transition-all ${isListening ? 'bg-red-500 animate-pulse scale-110' : 'bg-blue-600 hover:bg-blue-500 hover:scale-105 active:scale-95'}`}
+                            >
+                                <Icon name="mic" className="w-8 h-8" />
+                            </button>
+
+                            {transcript && (
+                                <div className={`mt-4 px-4 py-1 rounded-full text-sm font-bold ${errorShake ? 'bg-red-100 text-red-600 anim-shake' : 'bg-slate-100 text-slate-600'}`}>
+                                    Heard: "{transcript}"
+                                </div>
+                            )}
+                            
+                            <button 
+                                onClick={handleSuccess}
+                                className="absolute bottom-2 right-4 text-slate-300 text-[10px] font-bold uppercase hover:text-slate-500"
+                            >
+                                Skip Mic
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Virtual Keyboard */}
+                    <div className={`bg-slate-200 w-full px-2 py-4 shrink-0 shadow-[0_-10px_20px_rgba(0,0,0,0.1)] z-20 flex flex-col transition-all duration-300 ${phase === 'type' ? 'h-[45%]' : 'h-0 overflow-hidden py-0 opacity-0'}`}>
+                        <div className="flex flex-col gap-2 max-w-sm mx-auto w-full px-1 h-full justify-center pb-6">
+                            <div className="flex justify-center gap-1.5 w-full">
+                                {row1.map(key => (
+                                    <button key={key} onClick={() => setInputValue(prev => prev + key)} className="key-btn h-12 flex-1 text-lg uppercase">{key}</button>
+                                ))}
+                            </div>
+                            <div className="flex justify-center gap-1.5 w-full px-4">
+                                {row2.map(key => (
+                                    <button key={key} onClick={() => setInputValue(prev => prev + key)} className="key-btn h-12 flex-1 text-lg uppercase">{key}</button>
+                                ))}
+                            </div>
+                            <div className="flex justify-center gap-1.5 w-full">
+                                <button onClick={() => checkTypingAnswer()} className="key-btn action-btn h-12 w-16 text-sm flex-none">
+                                    <Icon name="check" className="w-5 h-5" />
+                                </button>
+                                {row3.map(key => (
+                                    <button key={key} onClick={() => setInputValue(prev => prev + key)} className="key-btn h-12 flex-1 text-lg uppercase">{key}</button>
+                                ))}
+                                <button onClick={() => setInputValue(prev => prev.slice(0, -1))} className="key-btn h-12 w-16 text-sm flex-none bg-slate-300">
+                                    <Icon name="delete" className="w-5 h-5" />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            );
+        }
+
+        if (window.React && window.ReactDOM) {
+            const root = ReactDOM.createRoot(document.getElementById('root'));
+            root.render(
+                <ErrorBoundary>
+                    <App />
+                </ErrorBoundary>
+            );
+        }
+    </script>
+</body>
+</html>
